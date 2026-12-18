@@ -1,0 +1,218 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { GESTURES, FINGERS } from './lib/gestures.js';
+import { loadSettings, saveSettings, defaultSettings } from './lib/store.js';
+import { GloveConnection, support } from './lib/connection.js';
+import { speak, unlockSpeech, getVoices, onVoicesChanged, speechSupported } from './lib/speech.js';
+
+export default function App() {
+  const [tab, setTab] = useState('home');
+  const [settings, setSettings] = useState(loadSettings);
+  const [status, setStatus] = useState({ state: 'disconnected', name: '' });
+  const [error, setError] = useState('');
+  const [current, setCurrent] = useState(null); // { id, text, at }
+  const [history, setHistory] = useState([]);
+  const [sensors, setSensors] = useState([0, 0, 0, 0, 0]);
+  const [calibrating, setCalibrating] = useState(false);
+  const connRef = useRef(null);
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+
+  useEffect(() => saveSettings(settings), [settings]);
+
+  const handleGesture = useCallback((id) => {
+    const s = settingsRef.current;
+    const text = (s.texts[id] || '').trim();
+    if (!text) return;
+    setCurrent({ id, text, at: Date.now() });
+    setHistory((h) => [{ id, text, at: Date.now() }, ...h].slice(0, 8));
+    if (s.speak) speak(text, s);
+  }, []);
+
+  const handleLine = useCallback((line) => {
+    if (line.startsWith('G:')) {
+      const id = parseInt(line.slice(2), 10);
+      if (id >= 1 && id <= 8) handleGesture(id);
+    } else if (line.startsWith('S:')) {
+      const v = line.slice(2).split(',').map(Number);
+      if (v.length === 5 && v.every((n) => !Number.isNaN(n))) setSensors(v);
+    } else if (line === 'CAL:START') setCalibrating(true);
+    else if (line === 'CAL:DONE') setCalibrating(false);
+  }, [handleGesture]);
+
+  if (!connRef.current) {
+    connRef.current = new GloveConnection({
+      onLine: (l) => handleLine(l),
+      onStatus: (state, name = '') => setStatus({ state, name }),
+    });
+  }
+  // keep the line handler fresh
+  connRef.current.onLine = handleLine;
+
+  const connect = async (kind) => {
+    setError('');
+    unlockSpeech(); // user gesture: allow speech later on mobile
+    setStatus({ state: 'connecting', name: '' });
+    try {
+      await (kind === 'ble' ? connRef.current.connectBle() : connRef.current.connectClassic());
+    } catch (e) {
+      setStatus({ state: 'disconnected', name: '' });
+      if (e.name !== 'NotFoundError') setError(e.message || String(e));
+    }
+  };
+
+  const connected = status.state === 'connected';
+
+  return (
+    <div className="app">
+      <header>
+        <h1>🧤 Gesture Glove</h1>
+        <nav>
+          <button className={tab === 'home' ? 'on' : ''} onClick={() => setTab('home')}>Home</button>
+          <button className={tab === 'config' ? 'on' : ''} onClick={() => setTab('config')}>Configure</button>
+        </nav>
+        <span className={`chip ${status.state}`}>
+          {connected ? `● ${status.name}` : status.state === 'connecting' ? 'Connecting…' : '○ Not connected'}
+        </span>
+      </header>
+
+      {tab === 'home' ? (
+        <Home
+          current={current}
+          history={history}
+          connected={connected}
+          status={status}
+          error={error}
+          connect={connect}
+          disconnect={() => connRef.current.disconnect()}
+        />
+      ) : (
+        <Config
+          settings={settings}
+          setSettings={setSettings}
+          sensors={sensors}
+          connected={connected}
+          calibrating={calibrating}
+          onCalibrate={() => connRef.current.send('CAL\n')}
+          simulate={handleGesture}
+        />
+      )}
+    </div>
+  );
+}
+
+function Home({ current, history, connected, error, connect, disconnect }) {
+  return (
+    <main className="home">
+      <section className="display" aria-live="polite">
+        {current ? (
+          <div key={current.at} className="bigtext pop">{current.text}</div>
+        ) : (
+          <div className="placeholder">
+            {connected ? 'Waiting for a gesture…' : 'Connect your glove to begin'}
+          </div>
+        )}
+      </section>
+
+      <section className="connect">
+        {connected ? (
+          <button className="btn danger" onClick={disconnect}>Disconnect</button>
+        ) : (
+          <>
+            <button className="btn primary" disabled={!support.classic} onClick={() => connect('classic')}>
+              Connect HC-05 (Bluetooth)
+            </button>
+            <button className="btn" disabled={!support.ble} onClick={() => connect('ble')}>
+              Connect BLE module
+            </button>
+          </>
+        )}
+        {!connected && (
+          <p className="hint">
+            Pair the HC-05 in your phone/PC Bluetooth settings first (PIN <b>1234</b> or <b>0000</b>), then tap connect and pick it
+            from the list. Requires Chrome or Edge.
+            {!support.classic && <b className="warn"> This browser has no Web Serial support.</b>}
+          </p>
+        )}
+        {error && <p className="error">{error}</p>}
+      </section>
+
+      {history.length > 1 && (
+        <section className="history">
+          {history.slice(1).map((h) => (
+            <span key={h.at} className="tag">{h.text}</span>
+          ))}
+        </section>
+      )}
+    </main>
+  );
+}
+
+function Config({ settings, setSettings, sensors, connected, calibrating, onCalibrate, simulate }) {
+  const [voices, setVoices] = useState(getVoices());
+  useEffect(() => onVoicesChanged(() => setVoices(getVoices())), []);
+  const set = (patch) => setSettings((s) => ({ ...s, ...patch }));
+  const setText = (id, v) => setSettings((s) => ({ ...s, texts: { ...s.texts, [id]: v } }));
+
+  return (
+    <main className="config">
+      <section className="card">
+        <h2>Gesture texts</h2>
+        <p className="hint">Text shown in big letters (and spoken) when the glove detects each gesture. Dark dot = bent finger.</p>
+        {GESTURES.map((g) => (
+          <div className="grow" key={g.id}>
+            <div className="ginfo">
+              <b>{g.id}. {g.name}</b>
+              <div className="fingers" title={FINGERS.join(', ')}>
+                {g.pattern.map((b, i) => (
+                  <span key={i} className={b ? 'f bent' : 'f'}>{FINGERS[i][0]}</span>
+                ))}
+              </div>
+            </div>
+            <input
+              value={settings.texts[g.id]}
+              placeholder="Text to show & speak"
+              onChange={(e) => setText(g.id, e.target.value)}
+            />
+            <button className="btn small" onClick={() => simulate(g.id)}>Test</button>
+          </div>
+        ))}
+      </section>
+
+      <section className="card">
+        <h2>Voice</h2>
+        {!speechSupported && <p className="error">Speech synthesis is not supported in this browser.</p>}
+        <label className="row">
+          <input type="checkbox" checked={settings.speak} onChange={(e) => set({ speak: e.target.checked })} />
+          Speak detected text through the speaker
+        </label>
+        <label className="col">Voice
+          <select value={settings.voiceURI} onChange={(e) => set({ voiceURI: e.target.value })}>
+            <option value="">Default</option>
+            {voices.map((v) => <option key={v.voiceURI} value={v.voiceURI}>{v.name} ({v.lang})</option>)}
+          </select>
+        </label>
+        {[['rate', 'Speed', 0.5, 2], ['pitch', 'Pitch', 0.5, 2], ['volume', 'Volume', 0, 1]].map(([k, label, min, max]) => (
+          <label className="col" key={k}>{label}: {settings[k].toFixed(1)}
+            <input type="range" min={min} max={max} step="0.1" value={settings[k]} onChange={(e) => set({ [k]: parseFloat(e.target.value) })} />
+          </label>
+        ))}
+      </section>
+
+      <section className="card">
+        <h2>Glove calibration &amp; live sensors</h2>
+        <div className="bars">
+          {sensors.map((v, i) => (
+            <div key={i} className="barcol">
+              <div className="bar"><div style={{ height: `${Math.min(100, (v / 1023) * 100)}%` }} /></div>
+              <small>{FINGERS[i]}<br />{v}</small>
+            </div>
+          ))}
+        </div>
+        <button className="btn primary" disabled={!connected || calibrating} onClick={onCalibrate}>
+          {calibrating ? 'Calibrating… open & close hand slowly' : 'Calibrate glove (6 s)'}
+        </button>
+        <button className="btn" onClick={() => set({ ...defaultSettings })}>Reset all settings</button>
+      </section>
+    </main>
+  );
+}
