@@ -13,6 +13,7 @@ export default function App() {
   const [history, setHistory] = useState([]);
   const [sensors, setSensors] = useState([0, 0, 0, 0, 0]);
   const [calibrating, setCalibrating] = useState(false);
+  const [raw, setRaw] = useState({ text: '', hex: '', count: 0 });
   const connRef = useRef(null);
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
@@ -42,7 +43,16 @@ export default function App() {
   if (!connRef.current) {
     connRef.current = new GloveConnection({
       onLine: (l) => handleLine(l),
-      onStatus: (state, name = '') => setStatus({ state, name }),
+      onStatus: (state, name = '') => {
+        setStatus({ state, name });
+        if (state === 'connected') setRaw({ text: '', hex: '', count: 0 });
+      },
+      onRaw: (text, bytes) =>
+        setRaw((r) => ({
+          text: (r.text + text).slice(-1500),
+          hex: (r.hex + ' ' + Array.from(bytes || [], (b) => b.toString(16).padStart(2, '0')).join(' ')).slice(-3000),
+          count: r.count + (bytes ? bytes.length : text.length),
+        })),
     });
   }
   // keep the line handler fresh
@@ -92,6 +102,8 @@ export default function App() {
           settings={settings}
           setSettings={setSettings}
           sensors={sensors}
+          raw={raw}
+          clearRaw={() => setRaw({ text: '', hex: '', count: 0 })}
           connected={connected}
           calibrating={calibrating}
           onCalibrate={() => connRef.current.send('CAL\n')}
@@ -152,8 +164,11 @@ function Home({ current, history, connected, error, connect, disconnect }) {
   );
 }
 
-function Config({ settings, setSettings, sensors, connected, calibrating, onCalibrate, simulate }) {
+function Config({ settings, setSettings, sensors, raw, clearRaw, connected, calibrating, onCalibrate, simulate }) {
   const [voices, setVoices] = useState(getVoices());
+  const [hex, setHex] = useState(false);
+  const rawRef = useRef(null);
+  useEffect(() => { if (rawRef.current) rawRef.current.scrollTop = rawRef.current.scrollHeight; }, [raw, hex]);
   useEffect(() => onVoicesChanged(() => setVoices(getVoices())), []);
   const set = (patch) => setSettings((s) => ({ ...s, ...patch }));
   const setText = (id, v) => setSettings((s) => ({ ...s, texts: { ...s.texts, [id]: v } }));
@@ -201,6 +216,21 @@ function Config({ settings, setSettings, sensors, connected, calibrating, onCali
             <input type="range" min={min} max={max} step="0.1" value={settings[k]} onChange={(e) => set({ [k]: parseFloat(e.target.value) })} />
           </label>
         ))}
+      </section>
+
+      <section className="card">
+        <h2>Raw incoming data</h2>
+        <p className="hint">
+          {connected ? `${raw.count} bytes received.` : 'Not connected.'}{' '}
+          {connected && raw.count === 0 && 'Nothing yet: check HC-05 LED (double blink = linked), D2/D3 wiring, baud 9600, firmware uploaded.'}
+        </p>
+        <pre className="rawbox" ref={rawRef}>
+          {(hex ? raw.hex.trim() : raw.text.replace(/\r/g, '\\r')) || '(empty)'}
+        </pre>
+        <div className="row">
+          <label className="row"><input type="checkbox" checked={hex} onChange={(e) => setHex(e.target.checked)} /> Show as hex</label>
+          <button className="btn small" onClick={clearRaw}>Clear</button>
+        </div>
       </section>
 
       <section className="card">

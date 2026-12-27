@@ -17,15 +17,17 @@ export const support = {
 };
 
 export class GloveConnection {
-  constructor({ onLine, onStatus }) {
+  constructor({ onLine, onStatus, onRaw }) {
     this.onLine = onLine;
+    this.onRaw = onRaw;
     this.onStatus = onStatus;
     this.buffer = '';
     this.cleanup = null;
     this.write = null;
   }
 
-  _feed(text) {
+  _feed(text, bytes) {
+    if (this.onRaw) this.onRaw(text, bytes);
     this.buffer += text;
     let i;
     while ((i = this.buffer.indexOf('\n')) >= 0) {
@@ -66,7 +68,7 @@ export class GloveConnection {
         while (!closed) {
           const { value, done } = await reader.read();
           if (done) break;
-          this._feed(decoder.decode(value, { stream: true }));
+          this._feed(decoder.decode(value, { stream: true }), value);
         }
       } catch {}
       if (!closed) {
@@ -88,7 +90,7 @@ export class GloveConnection {
     const service = await server.getPrimaryService(BLE_SERVICE);
     const ch = await service.getCharacteristic(BLE_CHAR);
     const decoder = new TextDecoder();
-    const handler = (e) => this._feed(decoder.decode(e.target.value));
+    const handler = (e) => this._feed(decoder.decode(e.target.value), new Uint8Array(e.target.value.buffer));
     ch.addEventListener('characteristicvaluechanged', handler);
     await ch.startNotifications();
     const onDrop = () => { this.cleanup = null; this.onStatus('disconnected'); };

@@ -42,3 +42,4 @@ input[type=text], input:not([type]), select { background:var(--bg); color:var(--
 .barcol { text-align:center; color:var(--dim); }
 .bar { width:36px; height:110px; background:var(--bg); border:1px solid var(--line); border-radius:8px; display:flex; align-items:flex-end; overflow:hidden; margin:0 auto 4px; }
 .bar > div { width:100%; background:var(--acc); transition:height .15s; }
+.rawbox { background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:10px; margin:0; height:160px; overflow:auto; font:.8rem ui-monospace,Consolas,monospace; white-space:pre-wrap; word-break:break-all; color:#9be5a8; }
