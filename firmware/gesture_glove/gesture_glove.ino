@@ -2,7 +2,7 @@
   Gesture Glove - Arduino Nano (or Uno) + 5 flex sensors + HC-05
 
   WIRING
-    Each flex sensor: 5V -> 10k resistor -> A_n -> flex -> GND   (voltage divider, see BENT_READS_LOW)
+    Each flex sensor: 5V -> flex -> A_n -> 10k resistor -> GND   (voltage divider, see BENT_READS_LOW)
       Thumb A0, Index A1, Middle A2, Ring A3, Pinky A4
     HC-05:  VCC -> 5V, GND -> GND
             HC-05 TXD -> Nano D2 (SoftwareSerial RX)
@@ -15,7 +15,8 @@
     -> "S:a,b,c,d,e"       raw readings ~5 Hz
     -> "CAL:START"/"CAL:DONE"
     -> "CAL:NEED:1,3"      fingers (1 = thumb) without a usable calibration; gestures are off until fixed
-    <- "CAL"               start 6 s calibration (open & close hand slowly several times)
+    <- "CAL"               start 10 s calibration (open & close hand slowly several times).
+                           Fingers that do not move keep their previous calibration.
 
   Board: Arduino Nano -> Tools > Board: Arduino Nano, Processor: ATmega328P (try "Old Bootloader" if upload fails).
   Do NOT use D0/D1 for the HC-05 (shared with USB).
@@ -51,10 +52,10 @@ const uint8_t PATTERNS[8] = {
   0b10001,  // 8 Three fingers (index,middle,ring)
 };
 
-// 0 : 5V -> 10k -> pin -> flex -> GND  (bending RAISES the reading)  <- this glove
-// 1 : 5V -> flex -> pin -> 10k -> GND  (bending LOWERS the reading)
+// 1 : 5V -> flex -> pin -> 10k -> GND  (bending LOWERS the reading)  <- this glove
+// 0 : 5V -> 10k -> pin -> flex -> GND  (bending RAISES the reading)
 // If every gesture comes out inverted (fist detected as open hand), flip this.
-#define BENT_READS_LOW 0
+#define BENT_READS_LOW 1
 
 // Everything is sent to both the HC-05 and USB serial, so the glove also works/debugs over the USB cable.
 class Both : public Print {
@@ -64,8 +65,8 @@ class Both : public Print {
 } out;
 
 const unsigned long STABLE_MS = 400;   // pattern must hold this long
-const unsigned long CAL_MS = 6000;
-const int MIN_SPAN = 12;               // smallest usable straight-to-bent change (noise is about +/-2)
+const unsigned long CAL_MS = 10000;
+const int MIN_SPAN = 25;               // smallest usable straight-to-bent change; keep in sync with src/App.jsx
 const int EE_MAGIC = 0, EE_DATA = 2;
 
 int lo[NUM], hi[NUM];                  // calibrated lowest / highest readings
@@ -78,7 +79,7 @@ int calMin[NUM], calMax[NUM];
 String cmdBt, cmdUsb;
 
 void loadCal() {
-  if (EEPROM.read(EE_MAGIC) == 0x6D) {
+  if (EEPROM.read(EE_MAGIC) == 0x6E) {
     for (uint8_t i = 0; i < NUM; i++) {
       EEPROM.get(EE_DATA + i * 4, lo[i]);
       EEPROM.get(EE_DATA + i * 4 + 2, hi[i]);
@@ -96,7 +97,7 @@ bool allOk() {
 }
 
 void saveCal() {
-  EEPROM.update(EE_MAGIC, 0x6D);
+  EEPROM.update(EE_MAGIC, 0x6E);
   for (uint8_t i = 0; i < NUM; i++) {
     EEPROM.put(EE_DATA + i * 4, lo[i]);
     EEPROM.put(EE_DATA + i * 4 + 2, hi[i]);
@@ -110,7 +111,18 @@ void startCal() {
   out.println(F("CAL:START"));
 }
 
+int readFlex(uint8_t pin) {  // average of 8 to reject noise
+  int sum = 0;
+  for (uint8_t k = 0; k < 8; k++) sum += analogRead(pin);
+  return sum / 8;
+}
+
 void setup() {
+#if BENT_READS_LOW
+  // ~100k flex sensors over 10k give well under 1 V, so use the 1.1 V reference for ~4.6x more resolution.
+  analogReference(INTERNAL);
+  for (uint8_t k = 0; k < 10; k++) { analogRead(A0); delay(5); }  // let the reference settle
+#endif
   Serial.begin(9600);
   bt.begin(BT_BAUD);
   loadCal();
@@ -132,7 +144,7 @@ void loop() {
   readCommands(Serial, cmdUsb);
 
   int raw[NUM];
-  for (uint8_t i = 0; i < NUM; i++) raw[i] = analogRead(PINS[i]);
+  for (uint8_t i = 0; i < NUM; i++) raw[i] = readFlex(PINS[i]);
 
   if (calibrating) {
     for (uint8_t i = 0; i < NUM; i++) {
@@ -141,7 +153,7 @@ void loop() {
     }
     if (millis() - calStart > CAL_MS) {
       for (uint8_t i = 0; i < NUM; i++) {
-        lo[i] = calMin[i]; hi[i] = calMax[i];
+        if (calMax[i] - calMin[i] >= MIN_SPAN) { lo[i] = calMin[i]; hi[i] = calMax[i]; }
       }
       saveCal();
       calibrating = false;

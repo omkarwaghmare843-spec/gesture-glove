@@ -21,7 +21,7 @@ iOS/Safari doesn't support either API. A BLE UART module (HM-10/HC-08) can be us
 ## Gestures (1 = bent; Thumb, Index, Middle, Ring, Pinky)
 1 Fist 11111 · 2 Open 00000 · 3 Point 10111 · 4 Peace 10011 · 5 Thumbs-up 01111 · 6 Pinky 11110 · 7 Rock 10110 · 8 Three 10001
 
-Run **Calibrate** (Configure page) after first wearing the glove: open and close your hand slowly for 6 s. Values persist in EEPROM.
+Run **Calibrate** (Configure page) after first wearing the glove: open and close your hand slowly for 10 s (each finger shows ✓ OK once it moved enough; fingers can be done one at a time). Values persist in EEPROM.
 
 ## Deploy
 ```

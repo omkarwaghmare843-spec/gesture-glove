@@ -4,6 +4,8 @@ import { loadSettings, saveSettings, defaultSettings } from './lib/store.js';
 import { GloveConnection, support } from './lib/connection.js';
 import { speak, unlockSpeech, getVoices, onVoicesChanged, speechSupported } from './lib/speech.js';
 
+const MIN_SPAN = 25; // same as the firmware
+
 export default function App() {
   const [tab, setTab] = useState('home');
   const [settings, setSettings] = useState(loadSettings);
@@ -13,6 +15,8 @@ export default function App() {
   const [history, setHistory] = useState([]);
   const [sensors, setSensors] = useState([0, 0, 0, 0, 0]);
   const [calibrating, setCalibrating] = useState(false);
+  const [calRange, setCalRange] = useState(null); // per finger [min, max] seen during the last calibration
+  const calActive = useRef(false);
   const [needCal, setNeedCal] = useState(''); // e.g. "1,3": fingers without a usable calibration
   const [raw, setRaw] = useState({ text: '', hex: '', count: 0 });
   const connRef = useRef(null);
@@ -37,10 +41,13 @@ export default function App() {
       if (id >= 1 && id <= 8) handleGesture(id);
     } else if (line.startsWith('S:')) {
       const v = line.slice(2).split(',').map(Number);
-      if (v.length === 5 && v.every((n) => !Number.isNaN(n))) setSensors(v);
+      if (v.length === 5 && v.every((n) => !Number.isNaN(n))) {
+        setSensors(v);
+        if (calActive.current) setCalRange((c) => v.map((n, i) => (c ? [Math.min(c[i][0], n), Math.max(c[i][1], n)] : [n, n])));
+      }
     } else if (line.startsWith('CAL:NEED:')) setNeedCal(line.slice(9));
-    else if (line === 'CAL:START') { setCalibrating(true); setNeedCal(''); }
-    else if (line === 'CAL:DONE') setCalibrating(false);
+    else if (line === 'CAL:START') { calActive.current = true; setCalRange(null); setCalibrating(true); setNeedCal(''); }
+    else if (line === 'CAL:DONE') { calActive.current = false; setCalibrating(false); }
   }, [handleGesture]);
 
   if (!connRef.current) {
@@ -48,6 +55,8 @@ export default function App() {
       onLine: (l) => handleLine(l),
       onStatus: (state, name = '') => {
         setStatus({ state, name });
+        calActive.current = false;
+        setCalRange(null);
         setCalibrating(false);
         setNeedCal('');
         if (state === 'connected') setRaw({ text: '', hex: '', count: 0 });
@@ -95,7 +104,7 @@ export default function App() {
       {connected && needCal && (
         <p className="error banner">
           Calibration needed for: {needCal.split(',').map((n) => FINGERS[n - 1]).filter(Boolean).join(', ')}. Go to Configure, press
-          Calibrate, and fully open and close your hand for 6 seconds.
+          Calibrate, and fully open and close your hand for 10 seconds.
         </p>
       )}
 
@@ -118,6 +127,7 @@ export default function App() {
           clearRaw={() => setRaw({ text: '', hex: '', count: 0 })}
           connected={connected}
           calibrating={calibrating}
+          calRange={calRange}
           onCalibrate={() => connRef.current.send('CAL\n')}
           simulate={handleGesture}
         />
@@ -176,7 +186,7 @@ function Home({ current, history, connected, error, connect, disconnect }) {
   );
 }
 
-function Config({ settings, setSettings, sensors, raw, clearRaw, connected, calibrating, onCalibrate, simulate }) {
+function Config({ settings, setSettings, sensors, raw, clearRaw, connected, calibrating, calRange, onCalibrate, simulate }) {
   const [voices, setVoices] = useState(getVoices());
   const [hex, setHex] = useState(false);
   const rawRef = useRef(null);
@@ -252,11 +262,16 @@ function Config({ settings, setSettings, sensors, raw, clearRaw, connected, cali
             <div key={i} className="barcol">
               <div className="bar"><div style={{ height: `${Math.min(100, (v / 1023) * 100)}%` }} /></div>
               <small>{FINGERS[i]}<br />{v}</small>
+              {calRange && (
+                <small className={calRange[i][1] - calRange[i][0] >= MIN_SPAN ? 'calok' : 'warn'}>
+                  <br />{calRange[i][0]}–{calRange[i][1]}<br />{calRange[i][1] - calRange[i][0] >= MIN_SPAN ? '✓ OK' : 'bend more'}
+                </small>
+              )}
             </div>
           ))}
         </div>
         <button className="btn primary" disabled={!connected || calibrating} onClick={onCalibrate}>
-          {calibrating ? 'Calibrating… open & close hand slowly' : 'Calibrate glove (6 s)'}
+          {calibrating ? 'Calibrating… open & close hand slowly' : 'Calibrate glove (10 s)'}
         </button>
         <button className="btn" onClick={() => set({ ...defaultSettings })}>Reset all settings</button>
       </section>
