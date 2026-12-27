@@ -1,12 +1,12 @@
 /*
-  Gesture Glove - Arduino Uno + 5 flex sensors + HC-05
+  Gesture Glove - Arduino Nano (or Uno) + 5 flex sensors + HC-05
 
   WIRING
     Each flex sensor: 5V -> flex -> A_n -> 10k resistor -> GND   (voltage divider)
       Thumb A0, Index A1, Middle A2, Ring A3, Pinky A4
     HC-05:  VCC -> 5V, GND -> GND
-            HC-05 TXD -> Uno D2 (SoftwareSerial RX)
-            HC-05 RXD <- Uno D3 (SoftwareSerial TX) THROUGH a divider (1k from D3, 2k to GND, tap -> HC-05 RXD)
+            HC-05 TXD -> Nano D2 (SoftwareSerial RX)
+            HC-05 RXD <- Nano D3 (SoftwareSerial TX) THROUGH a divider (1k from D3, 2k to GND, tap -> HC-05 RXD)
             (HC-05 RX is 3.3 V logic)
     HC-05 default baud 9600 (data mode).
 
@@ -15,6 +15,9 @@
     -> "S:a,b,c,d,e"       raw readings ~5 Hz
     -> "CAL:START"/"CAL:DONE"
     <- "CAL"               start 6 s calibration (open & close hand slowly several times)
+
+  Board: Arduino Nano -> Tools > Board: Arduino Nano, Processor: ATmega328P (Old Bootloader) for clones.
+  Do NOT use D0/D1 for the HC-05 (shared with USB).
 
   GESTURES (1 = bent, order Thumb,Index,Middle,Ring,Pinky) - keep in sync with src/lib/gestures.js
 */
@@ -25,8 +28,8 @@ const uint8_t NUM = 5;
 const uint8_t PINS[NUM] = {A0, A1, A2, A3, A4};
 // ---- HC-05 link settings -------------------------------------------------
 // No data in the web app? Flip SWAP_BT_PINS to 1 and re-upload (no rewiring needed).
-//   0 : Uno D2 = RX (HC-05 TXD),  D3 = TX (HC-05 RXD)   <- documented wiring
-//   1 : Uno D3 = RX (HC-05 TXD),  D2 = TX (HC-05 RXD)   <- if the two wires are crossed
+//   0 : Nano D2 = RX (HC-05 TXD),  D3 = TX (HC-05 RXD)   <- documented wiring
+//   1 : Nano D3 = RX (HC-05 TXD),  D2 = TX (HC-05 RXD)   <- if the two wires are crossed
 #define SWAP_BT_PINS 0
 #define BT_BAUD 9600   // try 38400 or 115200 if your HC-05 was configured differently
 #if SWAP_BT_PINS

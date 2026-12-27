@@ -1,6 +1,6 @@
 # Gesture Glove
 
-Arduino Uno + 5 flex sensors + HC-05 → 8 finger gestures → web app that shows the configured text in big letters and speaks it.
+Arduino Nano (or Uno) + 5 flex sensors + HC-05 → 8 finger gestures → web app that shows the configured text in big letters and speaks it.
 
 - `src/` – React (Vite) web app. **Home** = connect + big text; **Configure** = per-gesture text, voice, calibration, live sensor bars, "Test" buttons (work without hardware).
 - `firmware/gesture_glove/gesture_glove.ino` – Arduino sketch (wiring in header comment).
