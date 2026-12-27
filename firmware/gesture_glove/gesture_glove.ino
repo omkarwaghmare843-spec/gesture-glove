@@ -23,7 +23,17 @@
 
 const uint8_t NUM = 5;
 const uint8_t PINS[NUM] = {A0, A1, A2, A3, A4};
+// ---- HC-05 link settings -------------------------------------------------
+// No data in the web app? Flip SWAP_BT_PINS to 1 and re-upload (no rewiring needed).
+//   0 : Uno D2 = RX (HC-05 TXD),  D3 = TX (HC-05 RXD)   <- documented wiring
+//   1 : Uno D3 = RX (HC-05 TXD),  D2 = TX (HC-05 RXD)   <- if the two wires are crossed
+#define SWAP_BT_PINS 0
+#define BT_BAUD 9600   // try 38400 or 115200 if your HC-05 was configured differently
+#if SWAP_BT_PINS
+SoftwareSerial bt(3, 2);  // RX, TX
+#else
 SoftwareSerial bt(2, 3);  // RX, TX
+#endif
 
 // bit 4 = thumb ... bit 0 = pinky
 const uint8_t PATTERNS[8] = {
@@ -77,7 +87,7 @@ void startCal() {
 }
 
 void setup() {
-  bt.begin(9600);
+  bt.begin(BT_BAUD);
   loadCal();
 }
 
