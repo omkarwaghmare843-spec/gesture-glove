@@ -38,7 +38,7 @@ export class GloveConnection {
     if (this.buffer.length > 512) this.buffer = '';
   }
 
-  // mode 'bluetooth': Bluetooth-filtered chooser. mode 'port': every serial port (e.g. Windows COM15 for a paired HC-05).
+  // mode 'bluetooth': Bluetooth-filtered chooser. mode 'port': every serial port (e.g. the Windows COM port of a paired HC-05, or the Nano over USB).
   async connectClassic(mode = 'port') {
     let port;
     if (mode === 'bluetooth') {
@@ -49,7 +49,16 @@ export class GloveConnection {
     } else {
       port = await navigator.serial.requestPort();
     }
-    await port.open({ baudRate: 9600 });
+    // A paired HC-05 often times out on the first attempt while Windows brings the radio link up.
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await port.open({ baudRate: 9600 });
+        break;
+      } catch (e) {
+        if (attempt >= 3 || e.name === 'InvalidStateError') throw e;
+        await new Promise((r) => setTimeout(r, 500));
+      }
+    }
     const decoder = new TextDecoder();
     const reader = port.readable.getReader();
     const writer = port.writable.getWriter();

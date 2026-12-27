@@ -14,6 +14,8 @@ npm run dev      # http://localhost:5173  (Web Serial works on localhost)
 ## Bluetooth note
 The HC-05 is Bluetooth **Classic** (SPP); Web Bluetooth cannot talk to it. The app uses the **Web Serial API over Bluetooth RFCOMM**
 (Chrome/Edge 117+, desktop and Android). Pair the HC-05 in the OS first (PIN 1234/0000), then press *Connect HC-05*.
+On Windows press *Connect COM port* and pick **Standard Serial over Bluetooth link** (the HC-05). **USB-SERIAL CH340** is the Nano's
+USB cable; it carries the same data, so it also works for testing without Bluetooth.
 iOS/Safari doesn't support either API. A BLE UART module (HM-10/HC-08) can be used via the *Connect BLE module* button.
 
 ## Gestures (1 = bent; Thumb, Index, Middle, Ring, Pinky)

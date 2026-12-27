@@ -2,7 +2,7 @@
   Gesture Glove - Arduino Nano (or Uno) + 5 flex sensors + HC-05
 
   WIRING
-    Each flex sensor: 5V -> flex -> A_n -> 10k resistor -> GND   (voltage divider)
+    Each flex sensor: 5V -> 10k resistor -> A_n -> flex -> GND   (voltage divider, see BENT_READS_LOW)
       Thumb A0, Index A1, Middle A2, Ring A3, Pinky A4
     HC-05:  VCC -> 5V, GND -> GND
             HC-05 TXD -> Nano D2 (SoftwareSerial RX)
@@ -14,9 +14,10 @@
     -> "G:<1..8>"          stable gesture detected (sent once per new gesture)
     -> "S:a,b,c,d,e"       raw readings ~5 Hz
     -> "CAL:START"/"CAL:DONE"
+    -> "CAL:NEED:1,3"      fingers (1 = thumb) without a usable calibration; gestures are off until fixed
     <- "CAL"               start 6 s calibration (open & close hand slowly several times)
 
-  Board: Arduino Nano -> Tools > Board: Arduino Nano, Processor: ATmega328P (Old Bootloader) for clones.
+  Board: Arduino Nano -> Tools > Board: Arduino Nano, Processor: ATmega328P (try "Old Bootloader" if upload fails).
   Do NOT use D0/D1 for the HC-05 (shared with USB).
 
   GESTURES (1 = bent, order Thumb,Index,Middle,Ring,Pinky) - keep in sync with src/lib/gestures.js
@@ -50,32 +51,52 @@ const uint8_t PATTERNS[8] = {
   0b10001,  // 8 Three fingers (index,middle,ring)
 };
 
+// 0 : 5V -> 10k -> pin -> flex -> GND  (bending RAISES the reading)  <- this glove
+// 1 : 5V -> flex -> pin -> 10k -> GND  (bending LOWERS the reading)
+// If every gesture comes out inverted (fist detected as open hand), flip this.
+#define BENT_READS_LOW 0
+
+// Everything is sent to both the HC-05 and USB serial, so the glove also works/debugs over the USB cable.
+class Both : public Print {
+ public:
+  size_t write(uint8_t c) { Serial.write(c); return bt.write(c); }
+  using Print::write;
+} out;
+
 const unsigned long STABLE_MS = 400;   // pattern must hold this long
 const unsigned long CAL_MS = 6000;
+const int MIN_SPAN = 12;               // smallest usable straight-to-bent change (noise is about +/-2)
 const int EE_MAGIC = 0, EE_DATA = 2;
 
-int lo[NUM], hi[NUM];                  // calibrated straight / bent readings
+int lo[NUM], hi[NUM];                  // calibrated lowest / highest readings
 bool bent[NUM];
 uint8_t candidate = 0xFF, lastSent = 0xFF;
 unsigned long candSince = 0, lastStream = 0;
 bool calibrating = false;
 unsigned long calStart = 0;
 int calMin[NUM], calMax[NUM];
-String cmd;
+String cmdBt, cmdUsb;
 
 void loadCal() {
-  if (EEPROM.read(EE_MAGIC) == 0x6C) {
+  if (EEPROM.read(EE_MAGIC) == 0x6D) {
     for (uint8_t i = 0; i < NUM; i++) {
       EEPROM.get(EE_DATA + i * 4, lo[i]);
       EEPROM.get(EE_DATA + i * 4 + 2, hi[i]);
     }
-  } else {  // sane defaults; calibrate for best results
-    for (uint8_t i = 0; i < NUM; i++) { lo[i] = 300; hi[i] = 600; }
+  } else {  // never calibrated
+    for (uint8_t i = 0; i < NUM; i++) { lo[i] = 0; hi[i] = 0; }
   }
 }
 
+bool fingerOk(uint8_t i) { return hi[i] - lo[i] >= MIN_SPAN; }
+
+bool allOk() {
+  for (uint8_t i = 0; i < NUM; i++) if (!fingerOk(i)) return false;
+  return true;
+}
+
 void saveCal() {
-  EEPROM.update(EE_MAGIC, 0x6C);
+  EEPROM.update(EE_MAGIC, 0x6D);
   for (uint8_t i = 0; i < NUM; i++) {
     EEPROM.put(EE_DATA + i * 4, lo[i]);
     EEPROM.put(EE_DATA + i * 4 + 2, hi[i]);
@@ -86,17 +107,18 @@ void startCal() {
   calibrating = true;
   calStart = millis();
   for (uint8_t i = 0; i < NUM; i++) { calMin[i] = 1023; calMax[i] = 0; }
-  bt.println(F("CAL:START"));
+  out.println(F("CAL:START"));
 }
 
 void setup() {
+  Serial.begin(9600);
   bt.begin(BT_BAUD);
   loadCal();
 }
 
-void handleCommands() {
-  while (bt.available()) {
-    char c = bt.read();
+void readCommands(Stream &in, String &cmd) {
+  while (in.available()) {
+    char c = in.read();
     if (c == '\n' || c == '\r') {
       cmd.trim();
       if (cmd == "CAL") startCal();
@@ -106,7 +128,8 @@ void handleCommands() {
 }
 
 void loop() {
-  handleCommands();
+  readCommands(bt, cmdBt);
+  readCommands(Serial, cmdUsb);
 
   int raw[NUM];
   for (uint8_t i = 0; i < NUM; i++) raw[i] = analogRead(PINS[i]);
@@ -118,22 +141,21 @@ void loop() {
     }
     if (millis() - calStart > CAL_MS) {
       for (uint8_t i = 0; i < NUM; i++) {
-        // flex sensors read higher (or lower) when bent depending on wiring; we only need the span
-        if (calMax[i] - calMin[i] > 30) { lo[i] = calMin[i]; hi[i] = calMax[i]; }
+        lo[i] = calMin[i]; hi[i] = calMax[i];
       }
       saveCal();
       calibrating = false;
       lastSent = 0xFF;
-      bt.println(F("CAL:DONE"));
+      out.println(F("CAL:DONE"));
     }
-  } else {
-    // threshold with hysteresis at 40% / 60% of span. "bent" = reading nearer hi.
+  } else if (allOk()) {
+    // threshold with hysteresis at 40% / 60% of span. BENT_READS_LOW picks which end is "bent".
     uint8_t mask = 0;
     for (uint8_t i = 0; i < NUM; i++) {
       int span = hi[i] - lo[i];
       int low = lo[i] + span * 4 / 10, high = lo[i] + span * 6 / 10;
-      if (raw[i] > high) bent[i] = true;
-      else if (raw[i] < low) bent[i] = false;
+      if (raw[i] > high) bent[i] = !BENT_READS_LOW;
+      else if (raw[i] < low) bent[i] = BENT_READS_LOW;
       if (bent[i]) mask |= 1 << (NUM - 1 - i);
     }
 
@@ -142,7 +164,7 @@ void loop() {
       lastSent = candidate;
       for (uint8_t g = 0; g < 8; g++) {
         if (PATTERNS[g] == candidate) {
-          bt.print(F("G:")); bt.println(g + 1);
+          out.print(F("G:")); out.println(g + 1);
           break;
         }
       }
@@ -151,9 +173,20 @@ void loop() {
 
   if (millis() - lastStream > 200) {
     lastStream = millis();
-    bt.print(F("S:"));
-    for (uint8_t i = 0; i < NUM; i++) { bt.print(raw[i]); if (i < NUM - 1) bt.print(','); }
-    bt.println();
+    out.print(F("S:"));
+    for (uint8_t i = 0; i < NUM; i++) { out.print(raw[i]); if (i < NUM - 1) out.print(','); }
+    out.println();
+    if (!calibrating && !allOk()) {
+      out.print(F("CAL:NEED:"));
+      bool first = true;
+      for (uint8_t i = 0; i < NUM; i++) {
+        if (fingerOk(i)) continue;
+        if (!first) out.print(',');
+        out.print(i + 1);
+        first = false;
+      }
+      out.println();
+    }
   }
   delay(5);
 }

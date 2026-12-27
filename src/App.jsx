@@ -13,6 +13,7 @@ export default function App() {
   const [history, setHistory] = useState([]);
   const [sensors, setSensors] = useState([0, 0, 0, 0, 0]);
   const [calibrating, setCalibrating] = useState(false);
+  const [needCal, setNeedCal] = useState(''); // e.g. "1,3": fingers without a usable calibration
   const [raw, setRaw] = useState({ text: '', hex: '', count: 0 });
   const connRef = useRef(null);
   const settingsRef = useRef(settings);
@@ -32,11 +33,13 @@ export default function App() {
   const handleLine = useCallback((line) => {
     if (line.startsWith('G:')) {
       const id = parseInt(line.slice(2), 10);
+      setNeedCal('');
       if (id >= 1 && id <= 8) handleGesture(id);
     } else if (line.startsWith('S:')) {
       const v = line.slice(2).split(',').map(Number);
       if (v.length === 5 && v.every((n) => !Number.isNaN(n))) setSensors(v);
-    } else if (line === 'CAL:START') setCalibrating(true);
+    } else if (line.startsWith('CAL:NEED:')) setNeedCal(line.slice(9));
+    else if (line === 'CAL:START') { setCalibrating(true); setNeedCal(''); }
     else if (line === 'CAL:DONE') setCalibrating(false);
   }, [handleGesture]);
 
@@ -45,6 +48,8 @@ export default function App() {
       onLine: (l) => handleLine(l),
       onStatus: (state, name = '') => {
         setStatus({ state, name });
+        setCalibrating(false);
+        setNeedCal('');
         if (state === 'connected') setRaw({ text: '', hex: '', count: 0 });
       },
       onRaw: (text, bytes) =>
@@ -67,7 +72,7 @@ export default function App() {
     } catch (e) {
       setStatus({ state: 'disconnected', name: '' });
       setError(e.name === 'NotFoundError'
-        ? 'No device selected. On Windows choose the HC-05 COM port (e.g. COM15) via "Connect COM port".'
+        ? 'No device selected. On Windows use "Connect COM port" and choose "Standard Serial over Bluetooth link" for the HC-05, or "USB-SERIAL CH340" for the USB cable.'
         : `${e.message || e} - close other apps using this port (Serial Monitor, Bluetooth terminal) and retry.`);
     }
   };
@@ -86,6 +91,13 @@ export default function App() {
           {connected ? `● ${status.name}` : status.state === 'connecting' ? 'Connecting…' : '○ Not connected'}
         </span>
       </header>
+
+      {connected && needCal && (
+        <p className="error banner">
+          Calibration needed for: {needCal.split(',').map((n) => FINGERS[n - 1]).filter(Boolean).join(', ')}. Go to Configure, press
+          Calibrate, and fully open and close your hand for 6 seconds.
+        </p>
+      )}
 
       {tab === 'home' ? (
         <Home
