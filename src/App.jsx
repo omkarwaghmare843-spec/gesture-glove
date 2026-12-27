@@ -53,10 +53,12 @@ export default function App() {
     unlockSpeech(); // user gesture: allow speech later on mobile
     setStatus({ state: 'connecting', name: '' });
     try {
-      await (kind === 'ble' ? connRef.current.connectBle() : connRef.current.connectClassic());
+      await (kind === 'ble' ? connRef.current.connectBle() : connRef.current.connectClassic(kind));
     } catch (e) {
       setStatus({ state: 'disconnected', name: '' });
-      if (e.name !== 'NotFoundError') setError(e.message || String(e));
+      setError(e.name === 'NotFoundError'
+        ? 'No device selected. On Windows choose the HC-05 COM port (e.g. COM15) via "Connect COM port".'
+        : `${e.message || e} - close other apps using this port (Serial Monitor, Bluetooth terminal) and retry.`);
     }
   };
 
@@ -118,8 +120,11 @@ function Home({ current, history, connected, error, connect, disconnect }) {
           <button className="btn danger" onClick={disconnect}>Disconnect</button>
         ) : (
           <>
-            <button className="btn primary" disabled={!support.classic} onClick={() => connect('classic')}>
-              Connect HC-05 (Bluetooth)
+            <button className="btn primary" disabled={!support.classic} onClick={() => connect('port')}>
+              Connect COM port (HC-05 on Windows)
+            </button>
+            <button className="btn" disabled={!support.classic} onClick={() => connect('bluetooth')}>
+              Connect HC-05 (Bluetooth, Android)
             </button>
             <button className="btn" disabled={!support.ble} onClick={() => connect('ble')}>
               Connect BLE module

@@ -36,16 +36,16 @@ export class GloveConnection {
     if (this.buffer.length > 512) this.buffer = '';
   }
 
-  async connectClassic() {
+  // mode 'bluetooth': Bluetooth-filtered chooser. mode 'port': every serial port (e.g. Windows COM15 for a paired HC-05).
+  async connectClassic(mode = 'port') {
     let port;
-    try {
+    if (mode === 'bluetooth') {
       port = await navigator.serial.requestPort({
         allowedBluetoothServiceClassIds: [SPP_UUID],
         filters: [{ bluetoothServiceClassId: SPP_UUID }],
       });
-    } catch (e) {
-      if (e.name === 'NotFoundError') throw e; // user cancelled / nothing paired
-      port = await navigator.serial.requestPort(); // older Chrome: plain port chooser
+    } else {
+      port = await navigator.serial.requestPort();
     }
     await port.open({ baudRate: 9600 });
     const decoder = new TextDecoder();
@@ -59,7 +59,8 @@ export class GloveConnection {
       try { writer.releaseLock(); } catch {}
       try { await port.close(); } catch {}
     };
-    this.onStatus('connected', 'HC-05 (Classic)');
+    const info = port.getInfo?.() || {};
+    this.onStatus('connected', info.bluetoothServiceClassId ? 'HC-05 (Bluetooth)' : 'Serial port');
     (async () => {
       try {
         while (!closed) {
