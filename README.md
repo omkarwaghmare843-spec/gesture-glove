@@ -1,6 +1,6 @@
 # Gesture Glove
 
-Arduino Nano (or Uno) + 5 flex sensors + HC-05 → 8 finger gestures → web app that shows the configured text in big letters and speaks it.
+Arduino Nano (or Uno) + 5 flex sensors + HC-05 → 9 finger gestures → web app that shows the configured text in big letters and speaks it.
 
 - `src/` – React (Vite) web app. **Home** = connect + big text; **Configure** = per-gesture text, voice, calibration, live sensor bars, "Test" buttons (work without hardware).
 - `firmware/gesture_glove/gesture_glove.ino` – Arduino sketch (wiring in header comment).
@@ -19,7 +19,7 @@ USB cable; it carries the same data, so it also works for testing without Blueto
 iOS/Safari doesn't support either API. A BLE UART module (HM-10/HC-08) can be used via the *Connect BLE module* button.
 
 ## Gestures (1 = bent; Thumb, Index, Middle, Ring, Pinky)
-1 Fist 11111 · 2 Open 00000 · 3 Point 10111 · 4 Peace 10011 · 5 Thumbs-up 01111 · 6 Pinky 11110 · 7 Rock 10110 · 8 Three 10001
+1 Fist 11111 · 2 Open 00000 · 3 Point 10111 · 4 Peace 10011 · 5 Thumbs-up 01111 · 6 Pinky 11110 · 7 Rock 10110 · 8 Three 10001 · 9 Four 10000
 
 Run **Calibrate** (Configure page) after first wearing the glove: open and close your hand slowly for 10 s (each finger shows ✓ OK once it moved enough; fingers can be done one at a time). Values persist in EEPROM.
 

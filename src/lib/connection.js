@@ -1,5 +1,5 @@
 // Two transports, one line protocol (see firmware):
-//   "G:<1-8>"            gesture detected
+//   "G:<1-9>"            gesture detected
 //   "S:a,b,c,d,e"        raw flex readings (0-1023), ~5 Hz
 //   "CAL:START|CAL:DONE" calibration status
 //

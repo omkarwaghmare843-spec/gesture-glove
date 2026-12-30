@@ -11,4 +11,5 @@ export const GESTURES = [
   { id: 6, name: 'Pinky only', pattern: [1, 1, 1, 1, 0], defaultText: 'Water please' },
   { id: 7, name: 'Rock (index + pinky)', pattern: [1, 0, 1, 1, 0], defaultText: 'I am hungry' },
   { id: 8, name: 'Three fingers', pattern: [1, 0, 0, 0, 1], defaultText: 'Please call someone' },
+  { id: 9, name: 'Four fingers', pattern: [1, 0, 0, 0, 0], defaultText: 'Goodbye' },
 ];

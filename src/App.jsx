@@ -38,7 +38,7 @@ export default function App() {
     if (line.startsWith('G:')) {
       const id = parseInt(line.slice(2), 10);
       setNeedCal('');
-      if (id >= 1 && id <= 8) handleGesture(id);
+      if (GESTURES.some((g) => g.id === id)) handleGesture(id);
     } else if (line.startsWith('S:')) {
       const v = line.slice(2).split(',').map(Number);
       if (v.length === 5 && v.every((n) => !Number.isNaN(n))) {

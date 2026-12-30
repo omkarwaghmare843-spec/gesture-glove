@@ -11,7 +11,7 @@
     HC-05 default baud 9600 (data mode).
 
   PROTOCOL (9600 baud, newline-terminated)
-    -> "G:<1..8>"          stable gesture detected (sent once per new gesture)
+    -> "G:<1..9>"          stable gesture detected (sent once per new gesture)
     -> "S:a,b,c,d,e"       raw readings ~5 Hz
     -> "CAL:START"/"CAL:DONE"
     -> "CAL:NEED:1,3"      fingers (1 = thumb) without a usable calibration; gestures are off until fixed
@@ -41,7 +41,7 @@ SoftwareSerial bt(2, 3);  // RX, TX
 #endif
 
 // bit 4 = thumb ... bit 0 = pinky
-const uint8_t PATTERNS[8] = {
+const uint8_t PATTERNS[] = {
   0b11111,  // 1 Fist
   0b00000,  // 2 Open hand
   0b10111,  // 3 Point (index straight)
@@ -50,7 +50,9 @@ const uint8_t PATTERNS[8] = {
   0b11110,  // 6 Pinky only
   0b10110,  // 7 Rock (index+pinky)
   0b10001,  // 8 Three fingers (index,middle,ring)
+  0b10000,  // 9 Four fingers (only thumb folded)
 };
+const uint8_t NUM_GESTURES = sizeof(PATTERNS);
 
 // 1 : 5V -> flex -> pin -> 10k -> GND  (bending LOWERS the reading)  <- this glove
 // 0 : 5V -> 10k -> pin -> flex -> GND  (bending RAISES the reading)
@@ -174,7 +176,7 @@ void loop() {
     if (mask != candidate) { candidate = mask; candSince = millis(); }
     else if (millis() - candSince >= STABLE_MS && candidate != lastSent) {
       lastSent = candidate;
-      for (uint8_t g = 0; g < 8; g++) {
+      for (uint8_t g = 0; g < NUM_GESTURES; g++) {
         if (PATTERNS[g] == candidate) {
           out.print(F("G:")); out.println(g + 1);
           break;
